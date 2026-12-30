@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Make the page fit phones too -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV Charging Cost Calculator</title>
+
+<!-- Design: colours, sizes and spacing -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px; background: #edf2f9; color: #14233a; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 920px; margin: auto; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.2; }
+  .intro { margin: 6px 0 24px; color: #50617a; }
+
+  /* Two columns: inputs on the left, results on the right */
+  .columns { display: grid; grid-template-columns: 1fr 1fr; border-radius: 14px; overflow: hidden; background: #fff; }
+  form, .panel { padding: 28px; }
+
+  /* Input boxes */
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  label { display: block; margin-bottom: 16px; font-size: 14px; font-weight: 600; }
+  input { width: 100%; margin-top: 5px; padding: 11px 12px; font: inherit; font-size: 17px; font-weight: 400; color: inherit; border: 1px solid #8593a8; border-radius: 8px; }
+  button { width: 100%; padding: 13px; font: inherit; font-weight: 600; color: #fff; background: #1f5fbf; border: 0; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #184c9a; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #8dbbf5; outline-offset: 1px; }
+
+  /* Dark results panel */
+  .panel { background: #122c54; color: #fff; }
+  .panel p { margin: 0; }
+  .name { color: #b7c9e3; font-size: 14px; }
+  #cost { font-size: 56px; font-weight: 700; line-height: 1.15; }
+  .small { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0 24px; }
+  .small .value { font-size: 24px; font-weight: 600; }
+
+  /* Battery picture */
+  .battery { display: flex; height: 46px; margin: 8px 14px 8px 0; padding: 4px; border: 2px solid #b7c9e3; border-radius: 9px; position: relative; }
+  .battery::after { content: ""; position: absolute; right: -10px; top: 11px; width: 6px; height: 16px; background: #b7c9e3; border-radius: 0 3px 3px 0; }
+  .battery div { transition: width .3s; }
+  #now { background: #8a9fc0; border-radius: 4px 0 0 4px; }
+  #added { background: #56b4ff; border-radius: 0 4px 4px 0; }
+
+  /* Target / Budget switch */
+  .modes { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 18px; padding: 4px; background: #edf2f9; border-radius: 9px; }
+  .modes label { margin: 0; padding: 8px; text-align: center; border-radius: 6px; cursor: pointer; }
+  .modes input { position: absolute; width: auto; opacity: 0; }
+  .modes label:has(:checked) { background: #fff; color: #184c9a; }
+  .modes label:has(:focus-visible) { outline: 3px solid #8dbbf5; }
+  [hidden] { display: none; }
+
+  /* Previous calculations */
+  .history { margin-top: 28px; padding: 24px 28px; background: #fff; border-radius: 14px; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  h2 { margin: 0; font-size: 20px; }
+  .download { background: #fff; padding: 9px 16px; font-weight: 600; color: #184c9a; text-decoration: none; border: 1px solid #1f5fbf; border-radius: 8px; }
+  .download:hover { background: #edf2f9; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 15px; white-space: nowrap; }
+  th, td { padding: 9px 14px 9px 0; text-align: left; border-bottom: 1px solid #dfe6f0; }
+  th { color: #50617a; font-size: 14px; }
+
+  /* Error message */
+  #error { margin-top: 18px !important; padding: 11px 13px; background: #fde8e5; color: #8f1d14; font-weight: 600; border-radius: 8px; }
+  #error:empty { display: none; }
+  .note { margin: 14px 0 0; color: #50617a; font-size: 14px; }
+
+  /* One column on phones */
+  @media (max-width: 700px) { .columns { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>EV Charging Cost Calculator</h1>
+    <a class="download" href="/requests">View logs</a>
+  </div>
+  <p class="intro">See the cost and time before you charge your car.</p>
+
+  <div class="columns">
+    <!-- Form where the user enters the values -->
+    <form id="form">
+      <!-- Choose how to calculate -->
+      <div class="modes">
+        <label><input type="radio" name="mode" value="charge" checked>By target</label>
+        <label><input type="radio" name="mode" value="budget">By budget</label>
+      </div>
+      <label>Battery size (kWh) <input name="battery" value="60"></label>
+      <div class="pair">
+        <label>Battery now (%) <input name="start" value="20"></label>
+        <label id="targetBox">Charge up to (%) <input name="target" value="80"></label>
+        <label id="budgetBox" hidden>Budget (£) <input name="budget" value="5" disabled></label>
+      </div>
+      <div class="pair">
+        <label>Charger power (kW) <input name="charger" value="7"></label>
+        <label>Price per kWh (£) <input name="price" value="0.25"></label>
+      </div>
+      <button>Calculate</button>
+    </form>
+
+    <!-- The answer or error appears here -->
+    <div class="panel" role="status">
+      <p class="name" id="mainName">Cost</p>
+      <p id="cost">–</p>
+      <div class="small">
+        <div><p class="name">Energy</p><p class="value" id="energy">–</p></div>
+        <div><p class="name">Time</p><p class="value" id="time">–</p></div>
+      </div>
+      <p class="name">Battery</p>
+      <div class="battery"><div id="now"></div><div id="added"></div></div>
+      <p class="name" id="level"></p>
+      <p id="error"></p>
+    </div>
+  </div>
+  <p class="note">This is an estimate only. Real charging takes a little more energy and time.</p>
+
+  <!-- Previous calculations -->
+  <section class="history">
+    <div class="top">
+      <h2>Previous calculations</h2>
+      <a class="download" href="/api/report">Download report</a>
+    </div>
+    <p class="note" id="empty">No calculations yet.</p>
+    <div class="scroll">
+      <table id="logs" hidden>
+        <thead><tr><th>Time</th><th>Type</th><th>Battery</th><th>Energy</th><th>Charging time</th><th>Cost</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+// Short way to find an element by its id
+const get = id => document.getElementById(id);
+const form = get("form");
+
+// Change numbers into text
+const pounds = number => "£" + Number(number).toFixed(2);
+const hours = minutes => `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+
+// Show the main answer, energy, time and error message
+function show(main, energy, time, error) {
+  get("cost").textContent = main;
+  get("energy").textContent = energy;
+  get("time").textContent = time;
+  get("error").textContent = error;
+}
+
+// Draw the battery from two percentages
+function drawBattery(start, target) {
+  const valid = start >= 0 && target >= start && target <= 100;
+  get("now").style.width = valid ? start + "%" : "0%";
+  get("added").style.width = valid ? target - start + "%" : "0%";
+  get("level").textContent = !valid ? "Check the battery values"
+    : target > start ? `${start}% now, ${target}% after charging` : `${start}% now`;
+}
+
+// When a value changes, clear the old answer and update the page
+function refresh() {
+  const byBudget = form.mode.value === "budget";
+  get("targetBox").hidden = byBudget;
+  get("budgetBox").hidden = !byBudget;
+  form.target.disabled = byBudget;      // a disabled box is not sent
+  form.budget.disabled = !byBudget;
+  get("mainName").textContent = byBudget ? "You can charge up to" : "Cost";
+  show("–", "–", "–", "");
+
+  const start = Number(form.start.value);
+  const target = Number(form.target.value);
+  drawBattery(start, byBudget ? start : target > start ? target : -1);
+}
+
+// Show the 10 newest calculations in the table
+async function loadLogs() {
+  const logs = await (await fetch("/api/logs")).json();
+  const body = get("logs").tBodies[0];
+  body.replaceChildren();
+  for (const log of logs.slice(0, 10)) {
+    const row = body.insertRow();
+    const time = new Date(log.time_utc.replace(" ", "T") + "Z").toLocaleString();
+    const change = `${Number(log.start)}% to ${Number(log.target)}%`;
+    for (const text of [time, log.type, change, Number(log.kwh) + " kWh", hours(log.minutes), pounds(log.cost)])
+      row.insertCell().textContent = text;
+  }
+  get("logs").hidden = logs.length === 0;
+  get("empty").hidden = logs.length > 0;
+}
+
+form.oninput = refresh;
+
+// Run this when Calculate is clicked
+form.onsubmit = async event => {
+  // Stop the page from reloading
+  event.preventDefault();
+  const mode = form.mode.value;
+
+  try {
+    // Send the values to the service and read the reply
+    const response = await fetch(`/api/${mode}?` + new URLSearchParams(new FormData(form)));
+    const data = await response.json();
+
+    if (response.ok) {
+      // Show the answer
+      const main = mode === "budget" ? data.target + "%" : pounds(data.cost);
+      show(main, data.kwh + " kWh", hours(data.minutes), "");
+      if (mode === "budget") {
+        drawBattery(Number(form.start.value), data.target);
+        get("level").textContent += `, costs ${pounds(data.cost)}`;
+      }
+      await loadLogs();
+    } else {
+      // Show the error from the service
+      show("–", "–", "–", `Error ${response.status}: ${data.error}`);
+    }
+  } catch {
+    // The service did not reply
+    show("–", "–", "–", "Service unavailable. Is main.py running?");
+  }
+};
+
+// Run these when the page opens
+refresh();
+loadLogs();
+</script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Request logs</title>
+
+<!-- Design: colours, sizes and spacing -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 36px 20px; background: #edf2f9; color: #14233a; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 920px; margin: auto; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+  h1 { margin: 0; font-size: 30px; line-height: 1.2; }
+  p { margin: 6px 0 24px; color: #50617a; }
+  a, button { padding: 9px 16px; font: inherit; font-weight: 600; color: #184c9a; background: #fff; text-decoration: none; border: 1px solid #1f5fbf; border-radius: 8px; cursor: pointer; }
+  .box { padding: 14px 28px; background: #fff; border-radius: 14px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { padding: 9px 16px 9px 0; text-align: left; vertical-align: top; border-bottom: 1px solid #dfe6f0; }
+  th { color: #50617a; font-size: 14px; }
+  td:first-child { white-space: nowrap; }
+  td:nth-child(3) { overflow-wrap: anywhere; min-width: 200px; }
+  /* Failed requests are red */
+  .bad { color: #a3211a; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>Request logs</h1>
+    <div><button id="refresh">Refresh</button> <a href="/">Back to calculator</a></div>
+  </div>
+  <p id="info">The 100 newest requests, newest first.</p>
+  <div class="box">
+    <table>
+      <thead><tr><th>Time</th><th>Method</th><th>Address</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+// Get the requests from the service and show them in the table
+async function load() {
+  try {
+    const list = await (await fetch("/api/requests")).json();
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    for (const [time, method, address, status] of list) {
+      const row = rows.insertRow();
+      const local = new Date(time.replace(" ", "T") + "Z").toLocaleString();
+      for (const text of [local, method, address, status])
+        row.insertCell().textContent = text;
+      // 400 and above means the request failed
+      if (Number(status) >= 400) row.lastChild.className = "bad";
+    }
+  } catch {
+    document.getElementById("info").textContent = "Service unavailable. Is main.py running?";
+  }
+}
+
+document.getElementById("refresh").onclick = load;
+load();
+</script>
+</body>
+</html>
