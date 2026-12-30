@@ -9,3 +9,10 @@ venv/
 # AWS keys and secrets: never upload these
 *.pem
 .env
+
+# Terraform working files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+lambda.zip
