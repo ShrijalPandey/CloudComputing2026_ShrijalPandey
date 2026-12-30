@@ -1,9 +1,12 @@
 import csv
+import io
+import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
 # Flask runs the web service
-from flask import Flask, jsonify, request, send_file
+from flask import Flask, Response, jsonify, request, send_file
 
 # Create the app
 app = Flask(__name__)
@@ -12,7 +15,10 @@ app = Flask(__name__)
 LIMITS = {"battery": (1, 200), "start": (0, 100), "target": (0, 100),
           "charger": (1, 400), "price": (0, 10), "budget": (1, 1000)}
 
-# Every calculation is saved in this file
+# On AWS this is the name of the Lambda function. On a laptop it is empty
+LAMBDA_NAME = os.environ.get("LAMBDA_NAME")
+
+# On a laptop, every calculation is saved in this file
 LOG_FILE = Path(__file__).with_name("logs.csv")
 COLUMNS = ["time_utc", "type", "battery", "start", "target", "charger",
            "price", "kwh", "cost", "minutes"]
@@ -39,11 +45,38 @@ def read_inputs(names):
     return values, None
 
 
-# Create the log file with its headings if it does not exist
-def prepare_log():
+# Send a message to the Lambda function and return its answer
+def call_lambda(message):
+    import boto3
+    reply = boto3.client("lambda").invoke(FunctionName=LAMBDA_NAME, Payload=json.dumps(message))
+    answer = json.loads(reply["Payload"].read())
+    if "FunctionError" in reply:
+        raise RuntimeError(answer)
+    return answer
+
+
+# Save one calculation: Lambda on AWS, a file on a laptop
+def save_log(row):
+    row = {name: str(row[name]) for name in COLUMNS}
+    if LAMBDA_NAME:
+        call_lambda({"action": "save", "row": row})
+        return
+    is_new = not LOG_FILE.exists()
+    with open(LOG_FILE, "a", newline="") as file:
+        writer = csv.DictWriter(file, COLUMNS)
+        if is_new:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+# Read the saved calculations, newest first
+def read_logs():
+    if LAMBDA_NAME:
+        return call_lambda({"action": "list"})
     if not LOG_FILE.exists():
-        with open(LOG_FILE, "w", newline="") as file:
-            csv.writer(file).writerow(COLUMNS)
+        return []
+    with open(LOG_FILE, newline="") as file:
+        return list(csv.DictReader(file))[::-1]
 
 
 # Work out the cost and time, save the result and send it to the page
@@ -53,10 +86,11 @@ def finish(kind, values, kwh, target):
               "minutes": round(kwh / values["charger"] * 60),
               "target": round(target, 1)}
 
-    prepare_log()
-    row = {**values, **result, "time_utc": time_now(), "type": kind}
-    with open(LOG_FILE, "a", newline="") as file:
-        csv.writer(file).writerow([row[name] for name in COLUMNS])
+    # If saving fails, the user still gets the answer
+    try:
+        save_log({**values, **result, "time_utc": time_now(), "type": kind})
+    except Exception:
+        app.logger.exception("The calculation was not saved")
 
     return jsonify(result)
 
@@ -105,16 +139,18 @@ def budget():
 # Previous calculations, newest first
 @app.get("/api/logs")
 def logs():
-    prepare_log()
-    with open(LOG_FILE, newline="") as file:
-        return jsonify(list(csv.DictReader(file))[::-1])
+    return jsonify(read_logs())
 
 
-# Download all calculations as a file that opens in Excel
+# Download the calculations as a file that opens in Excel
 @app.get("/api/report")
 def report():
-    prepare_log()
-    return send_file(LOG_FILE, as_attachment=True, download_name="ev-charging-report.csv")
+    text = io.StringIO()
+    writer = csv.DictWriter(text, COLUMNS)
+    writer.writeheader()
+    writer.writerows(read_logs())
+    return Response(text.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": "attachment; filename=ev-charging-report.csv"})
 
 
 # Save the time, method, address and status of each request

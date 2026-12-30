@@ -173,7 +173,14 @@ function refresh() {
 
 // Show the 10 newest calculations in the table
 async function loadLogs() {
-  const logs = await (await fetch("/api/logs")).json();
+  let logs;
+  try {
+    logs = await (await fetch("/api/logs")).json();
+  } catch {
+    get("empty").textContent = "Previous calculations could not be loaded.";
+    get("empty").hidden = false;
+    return;
+  }
   const body = get("logs").tBodies[0];
   body.replaceChildren();
   for (const log of logs.slice(0, 10)) {
@@ -184,6 +191,7 @@ async function loadLogs() {
       row.insertCell().textContent = text;
   }
   get("logs").hidden = logs.length === 0;
+  get("empty").textContent = "No calculations yet.";
   get("empty").hidden = logs.length > 0;
 }
 
